@@ -26,8 +26,11 @@ func main() {
 	vn, err := vnet.New(&vnet.Configuration{
 		Debug:             false,
 		MTU:               1500,
-		Subnet:            "10.0.0.0/8",
-		GatewayIP:         "10.0.0.1",
+		// QEMU slirp convention (10.0.2.x/24, gw .2): matches the static
+		// guest configs baked into rv64.js and other emulator images, so
+		// DHCP clients and static guests can share one gateway.
+		Subnet:            "10.0.2.0/24",
+		GatewayIP:         "10.0.2.2",
 		GatewayMacAddress: "5a:94:ef:e4:0c:dd",
 	})
 	if err != nil {
