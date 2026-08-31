@@ -11,10 +11,13 @@
 package main
 
 import (
+	"context"
 	"encoding/binary"
 	"log"
 	"net"
 	"net/http"
+	"net/http/httputil"
+	"strings"
 	"sync"
 	"time"
 
@@ -51,6 +54,33 @@ func main() {
 		if err := vn.AcceptQemu(r.Context(), &qemuAdapter{Conn: ws}); err != nil {
 			log.Println("session:", err)
 		}
+	})
+
+	// HTTP reverse proxy into the virtual network: lets browser pages
+	// reach services the guests listen on (e.g. the rv64 guest's httpd
+	// terminal-resize CGI) without implementing a TCP stack in JS.
+	http.HandleFunc("/x/http", func(w http.ResponseWriter, r *http.Request) {
+		ip := r.URL.Query().Get("ip")
+		port := r.URL.Query().Get("port")
+		if ip == "" || port == "" {
+			http.Error(w, "ip and port are mandatory", http.StatusBadRequest)
+			return
+		}
+		target := net.JoinHostPort(ip, port)
+		proxy := &httputil.ReverseProxy{
+			Director: func(req *http.Request) {
+				req.URL.Scheme = "http"
+				req.URL.Host = target
+				req.Host = target
+				req.URL.Path = strings.TrimPrefix(req.URL.Path, "/x/http")
+			},
+			Transport: &http.Transport{
+				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					return vn.DialContextTCP(ctx, target)
+				},
+			},
+		}
+		proxy.ServeHTTP(w, r)
 	})
 
 	// debug endpoints from the vnet mux: /stats /cam /leases
